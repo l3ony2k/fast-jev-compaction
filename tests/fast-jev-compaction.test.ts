@@ -250,6 +250,12 @@ describe('question batching', () => {
     expect(batches.flat().map((c) => c.id)).toEqual(calls.map((c) => c.id));
   });
 
+  it('splits at the question ceiling, two questions per call', () => {
+    const batches = batchCalls(calls, 1000, { ...options, maxQuestionsPerRequest: 8 });
+    expect(batches.map((batch) => batch.length)).toEqual([4, 4, 2]);
+    expect(batches.flat()).toEqual(calls);
+  });
+
   it('throws when a single question does not fit', () => {
     expect(() => batchCalls(calls, 29_990, options)).toThrow(/no room/);
   });
@@ -408,6 +414,27 @@ describe('HTTP client', () => {
     expect(() => parseJevResponse(200, true, 'not json')).toThrow(/malformed/);
     expect(() => parseJevResponse(200, true, '{}')).toThrow(/missing answers/);
     expect(parseJevResponse(200, true, '{"answers":{}}')).toEqual({ answers: {} });
+    expect(() => parseJevResponse(200, true, '{"answers":{},"truncated":true}')).toThrow(/only part of the state/);
+    expect(parseJevResponse(200, true, '{"answers":{},"truncated":false}').answers).toEqual({});
+  });
+
+  it('takes the endpoint, model and key name from the provider', async () => {
+    const seen: { url: string; model: string }[] = [];
+    const client = new JevClient({
+      provider: 'openrouter',
+      apiKey: 'k',
+      fetch: (async (url: string | URL | Request, init?: RequestInit) => {
+        seen.push({ url: String(url), model: JSON.parse(String(init?.body)).model });
+        return new Response('{"answers":{}}', { status: 200 });
+      }) as typeof fetch,
+    });
+    await client.ask('s', {});
+    expect(seen).toEqual([
+      { url: 'https://openrouter.ai/api/v1/decisions', model: '~typesafe/jev-latest' },
+    ]);
+    await expect(new JevClient({ provider: 'openrouter', apiKey: '' }).ask('s', {})).rejects.toThrow(/OPENROUTER_API_KEY/);
+    expect(() => new JevClient({ provider: 'nope' })).toThrow(/unknown provider "nope"/);
+    expect(() => new JevClient({ provider: 'toString' })).toThrow(/unknown provider/);
   });
 
   it('asks over fetch and refuses to run without a key', async () => {

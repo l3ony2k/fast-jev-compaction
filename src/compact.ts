@@ -20,11 +20,15 @@ export const DEFAULT_OPTIONS: ResolvedCompactOptions = {
   preserveRecentMessages: 6,
   maxStateTokens: 25_000,
   maxRequestTokens: 30_000,
+  maxQuestionsPerRequest: Infinity,
   truncateHeadChars: 300,
 };
 
 /** Tokens the request envelope (`model`, key names) adds around state and questions. */
 const REQUEST_OVERHEAD_TOKENS = 20;
+
+/** `questionsFor` asks this many questions about one call. */
+const QUESTIONS_PER_CALL = 2;
 
 function finite(value: number | undefined, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
@@ -44,6 +48,10 @@ export function resolveOptions(options: CompactOptions = {}): ResolvedCompactOpt
     maxRequestTokens: Math.max(
       1,
       finite(options.maxRequestTokens, DEFAULT_OPTIONS.maxRequestTokens),
+    ),
+    maxQuestionsPerRequest: Math.max(
+      QUESTIONS_PER_CALL,
+      finite(options.maxQuestionsPerRequest, DEFAULT_OPTIONS.maxQuestionsPerRequest),
     ),
     truncateHeadChars: Math.max(
       0,
@@ -68,20 +76,24 @@ export function questionsFor(call: ToolCall): JevQuestions {
 
 /**
  * Splits the candidate calls into batches whose questions, together with the
- * (always complete) state, fit one request.
+ * (always complete) state, fit one request and its question ceiling.
  */
 export function batchCalls(
   calls: readonly ToolCall[],
   stateTokens: number,
-  options: Pick<ResolvedCompactOptions, 'maxRequestTokens'>,
+  options: Pick<ResolvedCompactOptions, 'maxRequestTokens'> &
+    Partial<Pick<ResolvedCompactOptions, 'maxQuestionsPerRequest'>>,
 ): ToolCall[][] {
   const budget = options.maxRequestTokens - stateTokens - REQUEST_OVERHEAD_TOKENS;
+  const maxCalls = Math.floor(
+    (options.maxQuestionsPerRequest ?? Infinity) / QUESTIONS_PER_CALL,
+  );
   const batches: ToolCall[][] = [];
   let current: ToolCall[] = [];
   let currentTokens = 0;
   for (const call of calls) {
     const tokens = estimateTokens(JSON.stringify(questionsFor(call)));
-    if (current.length > 0 && currentTokens + tokens > budget) {
+    if (current.length > 0 && (currentTokens + tokens > budget || current.length >= maxCalls)) {
       batches.push(current);
       current = [];
       currentTokens = 0;

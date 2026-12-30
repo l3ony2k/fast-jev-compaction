@@ -103,6 +103,8 @@ export interface CompactOptions {
   maxStateTokens?: number;
   /** Estimated token ceiling for state plus one batch of questions. Default 30000. */
   maxRequestTokens?: number;
+  /** Ceiling on questions per request (two per tool call). Default: the provider's, or none. */
+  maxQuestionsPerRequest?: number;
   /** Characters of a dropped tool result to retain. Default 300. */
   truncateHeadChars?: number;
 }
@@ -113,6 +115,7 @@ export interface ResolvedCompactOptions {
   preserveRecentMessages: number;
   maxStateTokens: number;
   maxRequestTokens: number;
+  maxQuestionsPerRequest: number;
   truncateHeadChars: number;
 }
 

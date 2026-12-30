@@ -9,7 +9,8 @@ import type {
 } from 'claude-code';
 
 import { compact, reductionRatio, resolveOptions } from '../src/compact.js';
-import { buildJevRequest, DEFAULT_MODEL, parseJevResponse } from '../src/request.js';
+import { DEFAULT_PROVIDER, getProvider } from '../src/providers.js';
+import { buildJevRequest, parseJevResponse } from '../src/request.js';
 import type {
   CompactOptions,
   CompactResult,
@@ -22,7 +23,7 @@ import type {
 const HOOK_DEFAULTS = {
   compactAtPercent: 60,
   minReductionRatio: 0.25,
-  model: DEFAULT_MODEL,
+  provider: DEFAULT_PROVIDER as string,
 };
 
 export type HookFetchInit = {
@@ -44,7 +45,9 @@ export type HookConfig = CompactOptions & {
   apiKey?: string;
   compactAtPercent: number;
   minReductionRatio: number;
-  model: string;
+  provider: string;
+  /** Unset takes the provider's default model. */
+  model?: string;
 };
 
 function optionNumber(options: PluginOptions, key: string, fallback: number): number {
@@ -65,6 +68,7 @@ export function resolveHookConfig(options: PluginOptions): HookConfig {
     'preserveRecentMessages',
     'maxStateTokens',
     'maxRequestTokens',
+    'maxQuestionsPerRequest',
     'truncateHeadChars',
   ] as const) {
     const value = options[key];
@@ -78,8 +82,10 @@ export function resolveHookConfig(options: PluginOptions): HookConfig {
       'minReductionRatio',
       HOOK_DEFAULTS.minReductionRatio,
     ),
-    model: optionString(options, 'model') ?? HOOK_DEFAULTS.model,
+    provider: optionString(options, 'provider') ?? HOOK_DEFAULTS.provider,
   };
+  const model = optionString(options, 'model');
+  if (model) config.model = model;
   const apiKey = optionString(options, 'apiKey');
   if (apiKey) config.apiKey = apiKey;
   const goal = optionString(options, 'goal');
@@ -88,10 +94,13 @@ export function resolveHookConfig(options: PluginOptions): HookConfig {
 }
 
 /** A `JevAsker` over the engine's `$.http.fetch`. */
-export function jevAsker(fetchFn: HookFetch, apiKey: string, model: string): JevAsker {
+export function jevAsker(
+  fetchFn: HookFetch,
+  params: { apiKey: string; model: string; baseUrl: string },
+): JevAsker {
   return {
     async ask(state, questions) {
-      const request = buildJevRequest({ apiKey, model }, state, questions);
+      const request = buildJevRequest(params, state, questions);
       const response = await fetchFn(request.url, {
         method: request.method,
         headers: request.headers,
@@ -167,8 +176,17 @@ export async function compactSession(
   config: HookConfig,
   fetchFn: HookFetch,
 ): Promise<SessionCompaction> {
-  if (!config.apiKey) throw new Error('TYPESAFE_API_KEY is not configured');
-  const result = await compact(messages, jevAsker(fetchFn, config.apiKey, config.model), config);
+  const provider = getProvider(config.provider);
+  if (!config.apiKey) throw new Error(`${provider.apiKeyEnv} is not configured`);
+  const asker = jevAsker(fetchFn, {
+    apiKey: config.apiKey,
+    model: config.model ?? provider.defaultModel,
+    baseUrl: provider.url,
+  });
+  const result = await compact(messages, asker, {
+    ...config,
+    maxQuestionsPerRequest: config.maxQuestionsPerRequest ?? provider.maxQuestionsPerRequest,
+  });
   return { result, messages: toSessionMessages(messages, result.messages) };
 }
 
@@ -232,12 +250,18 @@ async function getApiKey(
   config: HookConfig,
 ): Promise<string | undefined> {
   if (config.apiKey) return config.apiKey;
-  const fromEnv = await $.env.get('TYPESAFE_API_KEY');
+  const { apiKeyEnv } = getProvider(config.provider);
+  // Claude Code refuses to load a module that reads a variable by a computed
+  // name, so each provider's key is spelled out here.
+  const fromEnv =
+    config.provider === 'openrouter'
+      ? await $.env.get('OPENROUTER_API_KEY')
+      : await $.env.get('TYPESAFE_API_KEY');
   if (fromEnv) return fromEnv;
   const settings = await $.settings.read();
   const env = settings['env'];
   if (env && typeof env === 'object') {
-    const value = (env as Record<string, unknown>)['TYPESAFE_API_KEY'];
+    const value = (env as Record<string, unknown>)[apiKeyEnv];
     if (typeof value === 'string' && value) return value;
   }
   return undefined;

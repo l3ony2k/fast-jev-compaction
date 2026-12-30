@@ -59,6 +59,11 @@ export function parseJevResponse(
   ) {
     throw new Error('Jev response is missing answers');
   }
+  // OpenRouter sets this when the model read only a prefix of the state; its
+  // answers are then not a safe basis for deleting history.
+  if ('truncated' in parsed && parsed.truncated === true) {
+    throw new Error('the model read only part of the state; lower maxStateTokens');
+  }
   return parsed as JevResponse;
 }
 

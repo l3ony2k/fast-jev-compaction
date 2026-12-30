@@ -53,7 +53,7 @@ function jevFetch(answer: (name: string) => number, bodies: string[] = []) {
 
 describe('hook config', () => {
   it('reads userConfig values and falls back to defaults', () => {
-    expect(resolveHookConfig({})).toEqual({ compactAtPercent: 60, minReductionRatio: 0.25, model: 'jev-latest' });
+    expect(resolveHookConfig({})).toEqual({ compactAtPercent: 60, minReductionRatio: 0.25, provider: 'typesafe' });
     expect(
       resolveHookConfig({ apiKey: 'k', keepThreshold: 0.3, maxStateTokens: 1000, model: 'jev-x', goal: 'g', compactAtPercent: 'no' }),
     ).toEqual({
@@ -62,6 +62,7 @@ describe('hook config', () => {
       maxStateTokens: 1000,
       model: 'jev-x',
       goal: 'g',
+      provider: 'typesafe',
       compactAtPercent: 60,
       minReductionRatio: 0.25,
     });
@@ -127,6 +128,31 @@ describe('compactSession', () => {
     expect(decisionLogLines(output)).toEqual([`decisions: ${decisionLog(output)}`]);
   });
 
+  it('sends OpenRouter requests to its endpoint, capped at the provider question ceiling', async () => {
+    const messages = [message('user', 'go')];
+    for (let i = 0; i < 40; i++) messages.push(call(`c${i}`, 'Bash', { command: 'x' }, 'out'), result(`c${i}`, 'out'));
+    messages.push(message('user', 'next'));
+    const seen: { url: string; auth?: string; body: { model: string; questions: object } }[] = [];
+    const answer = jevFetch(() => 0.1);
+    const run = (options: Record<string, unknown>) =>
+      compactSession(
+        messages,
+        { ...resolveHookConfig({ preserveRecentMessages: 1, provider: 'openrouter', ...options }), apiKey: 'k' },
+        async (url, init) => {
+          seen.push({ url, auth: init?.headers?.['authorization'], body: JSON.parse(init?.body ?? '{}') });
+          return answer(url, init);
+        },
+      );
+    await run({});
+    expect(seen.map((s) => [s.url, s.auth, s.body.model, Object.keys(s.body.questions).length])).toEqual([
+      ['https://openrouter.ai/api/v1/decisions', 'Bearer k', '~typesafe/jev-latest', 64],
+      ['https://openrouter.ai/api/v1/decisions', 'Bearer k', '~typesafe/jev-latest', 16],
+    ]);
+    seen.length = 0;
+    await run({ model: 'liquid/d1.3', maxQuestionsPerRequest: 128 });
+    expect(seen.map((s) => [s.body.model, Object.keys(s.body.questions).length])).toEqual([['liquid/d1.3', 80]]);
+  });
+
   it('splits a long decision log into ui.log lines under the host limit', async () => {
     const config = { ...resolveHookConfig({ preserveRecentMessages: 1 }), apiKey: 'k' };
     const { result: output } = await compactSession(transcript(), config, jevFetch(() => 0.1));
@@ -142,6 +168,12 @@ describe('compactSession', () => {
   it('throws on a missing key and on failed requests so the hook falls back', async () => {
     const config = resolveHookConfig({ preserveRecentMessages: 1 });
     await expect(compactSession(transcript(), config, jevFetch(() => 0))).rejects.toThrow(/TYPESAFE_API_KEY/);
+    await expect(
+      compactSession(transcript(), { ...config, provider: 'openrouter' }, jevFetch(() => 0)),
+    ).rejects.toThrow(/OPENROUTER_API_KEY/);
+    await expect(
+      compactSession(transcript(), { ...config, provider: 'nope', apiKey: 'k' }, jevFetch(() => 0)),
+    ).rejects.toThrow(/unknown provider/);
     await expect(
       compactSession(transcript(), { ...config, apiKey: 'k' }, async () => ({ status: 500, ok: false, text: 'x' })),
     ).rejects.toThrow(/500/);

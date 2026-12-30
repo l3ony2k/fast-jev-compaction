@@ -100,15 +100,17 @@ put it in a source file.
 
 | Option | Default | Description |
 | --- | --- | --- |
-| `apiKey` | `TYPESAFE_API_KEY` | TypeSafe API key (`compactMessages`/`JevClient`) |
-| `model` | `jev-latest` | Jev model name |
-| `baseUrl` | `https://api.typesafe.ai/v1/systemone` | System One endpoint |
+| `provider` | `typesafe` | `typesafe` or `openrouter`; sets the defaults of the next three |
+| `apiKey` | `TYPESAFE_API_KEY` / `OPENROUTER_API_KEY` | Provider API key (`compactMessages`/`JevClient`) |
+| `model` | `jev-latest` / `~typesafe/jev-latest` | Decision model name |
+| `baseUrl` | the provider's | Full endpoint URL |
 | `fetch` | native `fetch` | Injectable fetch implementation for tests |
 | `goal` | last 3 user prompts | Ongoing task description included in the state |
 | `keepThreshold` | `0.5` | Minimum keep probability for a call or result to stay |
 | `preserveRecentMessages` | `6` | Newest messages never touched (the first is always kept) |
 | `maxStateTokens` | `25000` | Estimated token ceiling for the state |
 | `maxRequestTokens` | `30000` | Estimated ceiling for state plus one batch of questions |
+| `maxQuestionsPerRequest` | none / `64` on OpenRouter | Question ceiling per request, two per tool call |
 | `truncateHeadChars` | `300` | Characters of a dropped tool result retained before its note |
 
 `result.stats` reports message and character counts before and after, the

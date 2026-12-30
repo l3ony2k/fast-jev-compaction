@@ -4,10 +4,16 @@
   "description": "Verbatim Jev-guided compaction for Claude Code sessions.",
   "license": "MIT",
   "userConfig": {
+    "provider": {
+      "type": "string",
+      "title": "Provider",
+      "description": "Who answers the decisions: typesafe or openrouter.",
+      "default": "typesafe"
+    },
     "apiKey": {
       "type": "string",
-      "title": "TypeSafe API key",
-      "description": "TypeSafe API key. Leave unset to use TYPESAFE_API_KEY.",
+      "title": "API key",
+      "description": "API key of the selected provider. Leave unset to use TYPESAFE_API_KEY or OPENROUTER_API_KEY.",
       "sensitive": true
     },
     "keepThreshold": {
@@ -46,6 +52,11 @@
       "description": "Estimated token budget for state plus questions in one Jev request.",
       "default": 30000
     },
+    "maxQuestionsPerRequest": {
+      "type": "number",
+      "title": "Maximum questions per request",
+      "description": "Question ceiling per request, two per tool call. Leave unset for the provider default (typesafe: none, openrouter: 64)."
+    },
     "truncateHeadChars": {
       "type": "number",
       "title": "Truncated tool result head",
@@ -54,9 +65,8 @@
     },
     "model": {
       "type": "string",
-      "title": "Jev model",
-      "description": "TypeSafe Jev model name.",
-      "default": "jev-latest"
+      "title": "Decision model",
+      "description": "Model name at the provider. Leave unset for jev-latest (typesafe) or ~typesafe/jev-latest (openrouter)."
     }
   }
 }

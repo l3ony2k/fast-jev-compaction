@@ -54,14 +54,29 @@ The plugin declares these `userConfig` values in
 | `minReductionRatio` | `0.25` |
 | `maxStateTokens` | `25000` |
 | `maxRequestTokens` | `30000` |
+| `maxQuestionsPerRequest` | provider's |
 | `truncateHeadChars` | `300` |
-| `model` | `jev-latest` |
+| `provider` | `typesafe` |
+| `model` | provider's |
 
-The TypeSafe key can be supplied as the sensitive `apiKey` plugin option or
-through `TYPESAFE_API_KEY`. The environment variable is the recommended
+### OpenRouter
+
+Set `provider` to `openrouter` and export `OPENROUTER_API_KEY` to use any
+[decision model on OpenRouter](https://openrouter.ai/api/v1/models?output_modalities=decisions)
+through its Decisions API. `model` defaults to `~typesafe/jev-latest`; other
+ids look like `liquid/d1.3`. Two things to check when changing models:
+
+- **Context length.** The defaults need about 32k tokens. For a smaller model
+  lower `maxStateTokens` and `maxRequestTokens`. An answer flagged as
+  `truncated` is refused and the hook falls back to the built-in summary.
+- **`keepThreshold`.** 0.5 was chosen for Jev; other models may distribute
+  their probabilities differently. Compare the `decisions:` log lines.
+
+The key can be supplied as the sensitive `apiKey` plugin option or
+through `TYPESAFE_API_KEY` (`OPENROUTER_API_KEY` for OpenRouter). The environment variable is the recommended
 development setup.
 
-Every option except `apiKey`, `compactAtPercent`, `minReductionRatio` and
+Every option except `provider`, `apiKey`, `compactAtPercent`, `minReductionRatio` and
 `model` is passed straight to the library; see the root README for what they
 do. The `session.compact` hook runs the Jev requests concurrently. If Jev fails,
 the response is malformed, the key is unavailable, the history cannot be
